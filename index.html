@@ -181,6 +181,8 @@ textarea {
 }
 textarea::placeholder { color: rgba(246,239,233,.4); }
 .row { display: flex; gap: 10px; margin-top: 14px; }
+.btn.export { width: 100%; margin-top: 12px; background: rgba(255,214,160,.16); box-shadow: inset 0 0 0 1px rgba(255,214,160,.4); }
+#cExportText { margin-top: 10px; min-height: 160px; font-size: 14px; }
 .card .row {
   position: sticky; bottom: 0; margin: 14px -24px 0; padding: 14px 24px calc(22px + env(safe-area-inset-bottom));
   background: linear-gradient(rgba(24,25,70,0), rgba(24,25,70,.97) 28%);
@@ -241,6 +243,8 @@ footer { margin-top: 30px; text-align: center; font-size: 12px; color: var(--ink
     <p class="task" id="cText"></p>
     <div class="words" id="cWords"></div>
     <textarea id="cNote" placeholder="Ein Satz dazu, wenn du magst"></textarea>
+    <button class="btn export" id="cExport" hidden>Meine Antworten kopieren</button>
+    <textarea id="cExportText" readonly hidden></textarea>
     <div class="row">
       <button class="btn primary" id="cDone">Gemacht</button>
       <button class="btn" id="cClose">Schließen</button>

@@ -141,6 +141,8 @@
     });
     $('cWords').hidden = !(task.words || []).length;
     $('cNote').value = state.notes[n] || '';
+    $('cExport').hidden = n !== 24;
+    $('cExportText').hidden = true;
     setDoneButton();
     $('sheet').classList.add('show');
     if (!state.opened[n]) { state.opened[n] = true; save(); }
@@ -167,6 +169,36 @@
     save(); setDoneButton();
   });
   $('cClose').addEventListener('click', close);
+
+  // Alle eigenen Sätze als ein Text, nur zum Kopieren. Nichts wird gesendet.
+  function exportText() {
+    const v = $('cNote').value.trim();
+    if (v) state.notes[24] = v; else delete state.notes[24];
+    save();
+    const lines = ['Vierundzwanzig Lichter — meine Antworten', ''];
+    for (let n = 1; n <= 24; n++) {
+      const note = state.notes[n], done = state.done[n];
+      if (!note && !done) continue;
+      const task = (window.ADVENT_TASKS || {})[n] || {};
+      lines.push(`${n}. Dezember${done ? ' ✓' : ''}`);
+      if (task.text) lines.push('Aufgabe: ' + task.text);
+      if (note) lines.push('Ich: ' + note);
+      lines.push('');
+    }
+    if (lines.length === 2) lines.push('Noch keine Antworten.');
+    return lines.join('\n').trim();
+  }
+  $('cExport').addEventListener('click', async () => {
+    const text = exportText();
+    try {
+      await navigator.clipboard.writeText(text);
+      toast('Kopiert. Jetzt einfügen, wo du willst.');
+    } catch {
+      const ta = $('cExportText');
+      ta.hidden = false; ta.value = text; ta.focus(); ta.select();
+      toast('Text markiert. Kopieren und einfügen.');
+    }
+  });
   $('sheet').addEventListener('click', e => { if (e.target === $('sheet')) close(); });
 
   if (testMode) {
