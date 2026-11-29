@@ -1,6 +1,5 @@
 (() => {
   const YEAR = 2026;
-  const KEY = 'lichter-' + YEAR;
   const ORDER = [7, 19, 2, 13, 22, 5, 16, 10, 1, 24, 11, 20, 4, 14, 8, 23, 17, 3, 12, 21, 6, 15, 9, 18];
   // Kerzenfarben nach den Vorbildern: warm oben, kühl unten
   const PALETTE = [
@@ -13,25 +12,53 @@
   ];
 
   const $ = id => document.getElementById(id);
-  const params = new URLSearchParams(location.search);
-  const testMode = params.has('test');
+  const testMode = new URLSearchParams(location.search).has('test');
+  const legacyKey = 'lichter-' + YEAR;
+  const storageKey = testMode ? legacyKey + '-test' : legacyKey;
+  const testDayKey = storageKey + ':date';
+  const unsaved = new Map();
+  // Die alte Version speicherte alles unter einem Schlüssel. Vor dem 1. Dezember
+  // ließ sie im echten Modus kein Türchen öffnen, dort steht also nur Testkram.
+  try { localStorage.removeItem(legacyKey); } catch {}
+  const storageWarning = 'Manche Änderungen konnten nicht gespeichert werden.';
 
-  let state = load();
-  function load() {
-    try { return JSON.parse(localStorage.getItem(KEY)) || fresh(); } catch { return fresh(); }
+  function readValue(key, fallback) {
+    if (unsaved.has(key)) return unsaved.get(key) ?? fallback;
+    try {
+      const value = localStorage.getItem(key);
+      return value === null ? fallback : JSON.parse(value);
+    } catch {
+      return fallback;
+    }
   }
-  function fresh() { return { opened: {}, done: {}, notes: {}, testDay: null }; }
-  function save() { localStorage.setItem(KEY, JSON.stringify(state)); }
+  function writeValue(key, value) {
+    try {
+      if (value === undefined) localStorage.removeItem(key);
+      else localStorage.setItem(key, JSON.stringify(value));
+      unsaved.delete(key);
+    } catch {
+      unsaved.set(key, value);
+    }
+    const notice = $('cStorageNotice');
+    if (notice) notice.textContent = unsaved.size ? storageWarning : '';
+    if (current === null && unsaved.size) toast(storageWarning);
+  }
+  // Jede Änderung unter eigenem Schlüssel, damit nichts überschrieben wird.
+  function dayKey(field, n) { return storageKey + ':' + field + ':' + n; }
+  function dayValue(field, n) { return readValue(dayKey(field, n), undefined); }
 
   // 0 = vor dem Advent, 1–24 = Tag, 25 = danach
-  function realDay() {
-    const d = new Date();
+  function realDay(d) {
     if (d.getFullYear() > YEAR) return 25;
     if (d.getFullYear() < YEAR || d.getMonth() < 11) return 0;
     return Math.min(d.getDate(), 25);
   }
-  function today() {
-    return testMode && state.testDay !== null ? state.testDay : realDay();
+  function previewDay() {
+    return testMode ? readValue(testDayKey, null) : null;
+  }
+  function daysUntil(n, now) {
+    const date = Date.UTC(now.getFullYear(), now.getMonth(), now.getDate());
+    return (Date.UTC(YEAR, 11, n) - date) / 86400000;
   }
 
   const WD = ['Sonntag', 'Montag', 'Dienstag', 'Mittwoch', 'Donnerstag', 'Freitag', 'Samstag'];
@@ -56,27 +83,31 @@
     return h < 11 ? 'Guten Morgen.' : h < 17 ? 'Hallo.' : 'Guten Abend.';
   }
 
-  function render() {
-    const t = today();
+  function render(now = new Date()) {
+    const preview = previewDay();
+    const t = preview ?? realDay(now);
     const grid = $('grid');
+    const focusedDoor = grid.contains(document.activeElement) ? document.activeElement.id : '';
     grid.innerHTML = '';
     ORDER.forEach((n, i) => {
       const p = PALETTE[(n * 5 + i) % PALETTE.length];
       const b = document.createElement('button');
       b.className = 'door';
+      b.id = 'door-' + n;
       b.style.setProperty('--g', `linear-gradient(180deg, ${p[0]} 0%, ${p[1]} 48%, ${p[2]} 100%)`);
       b.style.setProperty('--glow', p[3] + 'aa');
       b.innerHTML = `<span class="flame"></span><span class="num">${n}</span>`;
       b.setAttribute('aria-label', 'Türchen ' + n);
       if (n <= t) b.classList.add('lit');
       if (n === t) b.classList.add('today');
-      if (state.opened[n]) b.classList.add('opened');
-      if (state.done[n]) b.classList.add('done');
+      if (dayValue('opened', n)) b.classList.add('opened');
+      if (dayValue('done', n)) b.classList.add('done');
       if (n === justLit) b.classList.add('ignite');
       b.addEventListener('click', () => tap(n, b));
       grid.appendChild(b);
     });
-    $('status').textContent = statusText(t);
+    if (focusedDoor) $(focusedDoor).focus({ preventScroll: true });
+    $('status').textContent = statusText(t, preview, now);
     $('dayline').textContent = (t >= 1 && t <= 24) ? MOOD[dayInfo(t).wd] : '';
     if (testMode) {
       $('test').hidden = false;
@@ -85,15 +116,15 @@
     }
   }
 
-  function statusText(t) {
+  function statusText(t, preview, now) {
     if (t === 0) {
-      const d = new Date(), first = new Date(YEAR, 11, 1);
-      const nights = Math.max(1, Math.ceil((first - new Date(d.getFullYear(), d.getMonth(), d.getDate())) / 864e5));
-      return testMode && state.testDay === 0 ? 'Noch vor dem ersten Licht.' :
+      if (preview === 0) return 'Noch vor dem ersten Licht.';
+      const nights = daysUntil(1, now);
+      return nights === 1 ? 'Noch einmal schlafen bis zum ersten Licht.' :
         `Noch ${nights} Mal schlafen bis zum ersten Licht.`;
     }
     if (t === 25) return 'Alle Lichter brennen. Frohe Weihnachten.';
-    return hello() + ' ' + (state.done[t] ? `Die ${t}. Kerze brennt.` : state.opened[t] ? `Das ${t}. Fenster ist offen.` : `Heute leuchtet das ${t}. Fenster.`);
+    return hello() + ' ' + (dayValue('done', t) ? `Die ${t}. Kerze brennt.` : dayValue('opened', t) ? `Das ${t}. Fenster ist offen.` : `Heute leuchtet das ${t}. Fenster.`);
   }
 
   let toastTimer;
@@ -106,10 +137,12 @@
   }
 
   function tap(n, el) {
-    const t = today();
+    const now = new Date();
+    const preview = previewDay();
+    const t = preview ?? realDay(now);
     if (n > t) {
       el.classList.remove('nope'); void el.offsetWidth; el.classList.add('nope');
-      const k = n - t;
+      const k = t === 0 && preview === null ? daysUntil(n, now) : n - t;
       toast(k === 1 ? 'Morgen. Einmal noch schlafen.' : `Noch ${k} Mal schlafen.`);
       if (navigator.vibrate) navigator.vibrate(30);
       return;
@@ -119,6 +152,11 @@
 
   let current = null;
   let justLit = null;
+  const sheet = $('sheet');
+  const main = document.querySelector('main');
+  sheet.inert = true;
+  $('cDay').tabIndex = -1;
+
   function open(n) {
     current = n;
     const task = (window.ADVENT_TASKS || {})[n] || { text: 'Hier fehlt noch eine Aufgabe.', words: [] };
@@ -140,44 +178,52 @@
       $('cWords').appendChild(row);
     });
     $('cWords').hidden = !(task.words || []).length;
-    $('cNote').value = state.notes[n] || '';
+    $('cNote').value = dayValue('notes', n) || '';
     $('cExport').hidden = n !== 24;
     $('cExportText').hidden = true;
     setDoneButton();
-    $('sheet').classList.add('show');
-    if (!state.opened[n]) { state.opened[n] = true; save(); }
+    sheet.inert = false;
+    sheet.classList.add('show');
+    sheet.scrollTop = 0;
+    main.inert = true;
+    $('cDay').focus({ preventScroll: true });
+    if (!dayValue('opened', n)) writeValue(dayKey('opened', n), true);
   }
   function setDoneButton() {
-    const on = !!state.done[current];
+    const on = !!dayValue('done', current);
     $('cDone').textContent = on ? 'Gemacht ✓' : 'Gemacht';
     $('cDone').classList.toggle('on', on);
+    $('cDone').setAttribute('aria-pressed', String(on));
   }
   function close() {
-    if (current !== null) {
-      const v = $('cNote').value.trim();
-      if (v) state.notes[current] = v; else delete state.notes[current];
-      save();
-    }
-    $('sheet').classList.remove('show');
+    if (current === null) return;
+    const n = current;
     current = null;
+    sheet.inert = true;
+    sheet.classList.remove('show');
+    main.inert = false;
     render();
+    $('door-' + n).focus({ preventScroll: true });
     justLit = null;
   }
 
+  $('cNote').addEventListener('input', e => {
+    if (current !== null) writeValue(dayKey('notes', current), e.target.value);
+  });
   $('cDone').addEventListener('click', () => {
-    if (state.done[current]) { delete state.done[current]; justLit = null; } else { state.done[current] = true; justLit = current; }
-    save(); setDoneButton();
+    if (current === null) return;
+    const done = !dayValue('done', current);
+    writeValue(dayKey('done', current), done);
+    justLit = done ? current : null;
+    setDoneButton();
   });
   $('cClose').addEventListener('click', close);
 
   // Alle eigenen Sätze als ein Text, nur zum Kopieren. Nichts wird gesendet.
   function exportText() {
-    const v = $('cNote').value.trim();
-    if (v) state.notes[24] = v; else delete state.notes[24];
-    save();
     const lines = ['Vierundzwanzig Lichter — meine Antworten', ''];
     for (let n = 1; n <= 24; n++) {
-      const note = state.notes[n], done = state.done[n];
+      const note = dayValue('notes', n)?.trim(), done = dayValue('done', n);
       if (!note && !done) continue;
       const task = (window.ADVENT_TASKS || {})[n] || {};
       lines.push(`${n}. Dezember${done ? ' ✓' : ''}`);
@@ -199,17 +245,43 @@
       toast('Text markiert. Kopieren und einfügen.');
     }
   });
-  $('sheet').addEventListener('click', e => { if (e.target === $('sheet')) close(); });
+  sheet.addEventListener('click', e => { if (e.target === sheet) close(); });
+  sheet.addEventListener('keydown', e => {
+    if (e.key === 'Escape') {
+      e.preventDefault();
+      close();
+    }
+    if (e.key === 'Tab') {
+      const first = $('cNote');
+      const last = $('cClose');
+      const atEdge = e.shiftKey
+        ? document.activeElement === first || document.activeElement === $('cDay')
+        : document.activeElement === last;
+      if (atEdge) {
+        e.preventDefault();
+        (e.shiftKey ? last : first).focus();
+      }
+    }
+  });
 
   if (testMode) {
-    $('day').addEventListener('input', e => { state.testDay = +e.target.value; save(); render(); });
-    $('real').addEventListener('click', () => { state.testDay = null; save(); render(); });
+    $('day').addEventListener('input', e => { writeValue(testDayKey, +e.target.value); render(); });
+    $('real').addEventListener('click', () => { writeValue(testDayKey, undefined); render(); });
     $('reset').addEventListener('click', () => {
-      if (confirm('Alle Häkchen, Notizen und geöffneten Türchen löschen?')) {
-        const td = state.testDay; state = fresh(); state.testDay = td; save(); render();
+      if (confirm('Häkchen, Notizen und geöffnete Türchen im Testmodus zurücksetzen?')) {
+        for (const n of ORDER) {
+          for (const field of ['opened', 'done', 'notes']) writeValue(dayKey(field, n), undefined);
+        }
+        render();
       }
     });
   }
+
+  addEventListener('storage', e => {
+    if (!e.key?.startsWith(storageKey + ':') || e.key.startsWith(storageKey + ':notes:')) return;
+    render();
+    if (current !== null && e.key === dayKey('done', current)) setDoneButton();
+  });
 
   // Sterne einmal zeichnen
   function stars() {
@@ -229,9 +301,18 @@
   }
   stars();
   addEventListener('resize', stars);
-  document.addEventListener('visibilitychange', () => { if (!document.hidden) render(); });
 
-  render();
+  let midnightTimer;
+  function refreshCalendar() {
+    const now = new Date();
+    render(now);
+    clearTimeout(midnightTimer);
+    const tomorrow = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1);
+    midnightTimer = setTimeout(refreshCalendar, tomorrow - now);
+  }
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) refreshCalendar(); });
+  addEventListener('pageshow', e => { if (e.persisted) refreshCalendar(); });
+  refreshCalendar();
 
   if ('serviceWorker' in navigator && location.protocol !== 'file:') {
     navigator.serviceWorker.register('sw.js').catch(() => {});
