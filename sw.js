@@ -1,4 +1,4 @@
-const CACHE = 'lichter-v5';
+const CACHE = 'lichter-v6';
 const FILES = ['./', './index.html', './app.js', './tasks.js', './manifest.webmanifest',
   './icons/icon-192.png', './icons/icon-512.png', './icons/apple-touch-icon.png'];
 const urls = new Set(FILES.map(file => new URL(file, self.registration.scope).href));
